@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>系统基础 2（CS:APP 第 8–12 章）期末互动复习平台</title>
+  <meta name="description" content="天津大学系统级课程（CS:APP 第 8–12 章）期末考试交互式复习网页：结合 12 份课堂课件与复习重点梳理，内置 TLB+页表+Cache 翻译模拟器、fork 进程图、文件描述符沙盒、进度图、代码精读与全真模拟卷。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23174E86'/%3E%3Ctext x='32' y='41' text-anchor='middle' font-family='monospace' font-weight='700' font-size='22' fill='%23ffffff'%3ES2%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="menu-toggle" class="icon-btn mobile-only" aria-label="打开导航菜单" title="菜单">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+        <a href="#overview" class="brand" id="brand-home">
+          <span class="brand-mark">SYS2</span>
+          <span class="brand-text">
+            <strong>系统基础 2 期末复习</strong>
+            <small>CS:APP Ch 8–12 · 课件与重点全覆盖</small>
+          </span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="主导航">
+        <button class="nav-tab active" data-view="overview" id="tab-overview">考试全景</button>
+        <button class="nav-tab" data-view="chapters" id="tab-chapters">知识精讲</button>
+        <button class="nav-tab" data-view="labs" id="tab-labs">必考实验台 <span class="nav-count">5</span></button>
+        <button class="nav-tab" data-view="code" id="tab-code">代码精读 <span class="nav-count">15</span></button>
+        <button class="nav-tab" data-view="quiz" id="tab-quiz">题库与模考</button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="search-box">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="global-search" placeholder="搜索知识点、函数或题目..." autocomplete="off" aria-label="全局搜索">
+          <div id="search-results" class="search-dropdown hidden"></div>
+        </div>
+        <div class="progress-chip" id="global-progress-chip" title="知识掌握与刷题综合进度">
+          <span class="progress-dot"></span>
+          <span id="global-progress-text">掌握 0%</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Mobile Drawer Backdrop -->
+    <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+
+    <!-- Main Body -->
+    <div class="app-body">
+      <!-- Contextual Sidebar -->
+      <aside id="sidebar" class="sidebar" aria-label="目录侧边栏">
+        <div class="sidebar-scroll" id="sidebar-content">
+          <!-- Populated dynamically per active view -->
+        </div>
+        <div class="sidebar-footer">
+          <div class="study-mini-stats">
+            <div class="mini-stat">
+              <span class="mini-label">考点掌握</span>
+              <strong id="stat-mastered">0 / 0</strong>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-label">刷题正确</span>
+              <strong id="stat-quiz-acc">—</strong>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-label">错题待清</span>
+              <strong id="stat-wrong">0</strong>
+            </div>
+          </div>
+          <div class="progress-bar-track">
+            <div class="progress-bar-fill" id="sidebar-progress-fill" style="width:0%"></div>
+          </div>
+          <div class="sidebar-actions">
+            <button id="btn-reset-progress" class="text-btn">重置进度</button>
+            <span class="exam-tag">1月9日 · 120分钟</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Active View Canvas -->
+      <main id="main-content" class="main-content" tabindex="-1">
+        <!-- Rendered dynamically -->
+      </main>
+    </div>
+  </div>
+
+  <!-- Mock Exam Report Modal -->
+  <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">全真模拟卷成绩报告</h2>
+        <button id="modal-close" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="js/data-chapters.js"></script>
+  <script src="js/data-code.js"></script>
+  <script src="js/data-quiz.js"></script>
+  <script src="js/labs.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -25,11 +25,14 @@
     revealedConfusions: new Set(),
 
     // Quiz filter state
+    quizSource: 'all', // 'all' | 'hw' | 'exam'
     quizChapter: 'all',
     quizType: 'all',
     quizOnlyWrong: false,
     quizStudyMode: false, // show answers immediately (背题模式)
     draftFill: {},
+    draftMulti: {},       // qId -> number[]
+    draftMultiFill: {},   // qId -> { b1: '', ... }
     revealedBig: new Set(),
 
     // Mock Exam mode (strictly 20 MCQ + 10 Fill + 5 Big, 4+2+1 per chapter!)
@@ -116,6 +119,7 @@
       state.activeCodeLine = null;
       state.revealedClozes = new Set();
     }
+    if (opts.quizSource !== undefined) state.quizSource = opts.quizSource;
     if (opts.quizChapter !== undefined) state.quizChapter = opts.quizChapter;
     if (opts.quizType !== undefined) state.quizType = opts.quizType;
 
@@ -228,20 +232,24 @@
       });
     } else if (state.view === 'quiz') {
       const wrongCount = Object.keys(progress.wrongBook).filter(k => progress.wrongBook[k]).length;
+      const hwCount = DATA.questions.filter(q => q.source === 'hw').length;
       el.innerHTML = `
         <div class="sidebar-group-title">刷题模式</div>
-        <button class="sidebar-item ${!state.mockActive && !state.quizOnlyWrong ? 'active' : ''}" id="sb-quiz-all">
-          <span>专项题库练习</span><span class="sidebar-item-meta">${DATA.questions.length}题</span>
+        <button class="sidebar-item ${!state.mockActive && !state.quizOnlyWrong && state.quizSource === 'hw' ? 'active' : ''}" id="sb-quiz-hw">
+          <span>🔥 平时作业原题</span><span class="sidebar-item-meta">${hwCount}题</span>
+        </button>
+        <button class="sidebar-item ${!state.mockActive && !state.quizOnlyWrong && state.quizSource === 'all' ? 'active' : ''}" id="sb-quiz-all">
+          <span>全部题库（作业+模拟）</span><span class="sidebar-item-meta">${DATA.questions.length}题</span>
         </button>
         <button class="sidebar-item ${!state.mockActive && state.quizOnlyWrong ? 'active' : ''}" id="sb-quiz-wrong">
           <span>我的错题本</span><span class="sidebar-item-meta">${wrongCount}题</span>
         </button>
         <button class="sidebar-item ${state.mockActive ? 'active' : ''}" id="sb-quiz-mock">
-          <span>🔥 120 分钟期末模拟卷</span><span class="sidebar-item-meta">35题</span>
+          <span>⏱ 120 分钟期末模拟卷</span><span class="sidebar-item-meta">35题</span>
         </button>
         <div class="sidebar-group-title">按章节速刷</div>
         ${DATA.chapters.map(ch => {
-          const qs = DATA.questions.filter(q => q.chapter === ch.id);
+          const qs = DATA.questions.filter(q => q.chapter === ch.id && (state.quizSource === 'all' || q.source === state.quizSource));
           const done = qs.filter(q => progress.quizAnswered[q.id]?.correct).length;
           return `<button class="sidebar-item ${!state.mockActive && state.quizChapter === ch.id ? 'active' : ''}" data-qch="${ch.id}">
             <span>${ch.num} ${ch.title.split('（')[0]}</span>
@@ -249,8 +257,9 @@
           </button>`;
         }).join('')}
       `;
-      el.querySelector('#sb-quiz-all').onclick = () => { stopMockIfNeeded(); state.quizOnlyWrong = false; state.quizChapter = 'all'; renderSidebar(); renderMain(); closeMobileDrawer(); };
-      el.querySelector('#sb-quiz-wrong').onclick = () => { stopMockIfNeeded(); state.quizOnlyWrong = true; state.quizChapter = 'all'; renderSidebar(); renderMain(); closeMobileDrawer(); };
+      el.querySelector('#sb-quiz-hw').onclick = () => { stopMockIfNeeded(); state.quizOnlyWrong = false; state.quizSource = 'hw'; state.quizChapter = 'all'; state.quizType = 'all'; renderSidebar(); renderMain(); closeMobileDrawer(); };
+      el.querySelector('#sb-quiz-all').onclick = () => { stopMockIfNeeded(); state.quizOnlyWrong = false; state.quizSource = 'all'; state.quizChapter = 'all'; state.quizType = 'all'; renderSidebar(); renderMain(); closeMobileDrawer(); };
+      el.querySelector('#sb-quiz-wrong').onclick = () => { stopMockIfNeeded(); state.quizOnlyWrong = true; state.quizSource = 'all'; state.quizChapter = 'all'; renderSidebar(); renderMain(); closeMobileDrawer(); };
       el.querySelector('#sb-quiz-mock').onclick = () => { startMockExam(); closeMobileDrawer(); };
       el.querySelectorAll('[data-qch]').forEach(b => {
         b.onclick = () => { stopMockIfNeeded(); state.quizOnlyWrong = false; state.quizChapter = b.dataset.qch; renderSidebar(); renderMain(); closeMobileDrawer(); };
@@ -271,11 +280,12 @@
   /* ---------- VIEW 1: Overview ---------- */
   function renderOverview(main) {
     const m = DATA.examMeta;
+    const hwCount = DATA.questions.filter(q => q.source === 'hw').length;
     main.innerHTML = `
       <div class="page-header">
         <div class="page-kicker">Tianjin University · CS:APP Ch 8–12 Final Review</div>
         <h1>系统基础 2 期末考试交互式复习平台</h1>
-        <p class="page-subtitle">结合 12 份课堂课件 PDF 与《系统2期末考试复习重点梳理》构建：覆盖全部必考知识与代码分析，剔除明确不考范围，并内置 5 个必考大题交互实验台与全真模拟卷。</p>
+        <p class="page-subtitle">结合 12 份课堂课件 PDF、《系统2期末考试复习重点梳理》以及 5 章平时练习原题（${hwCount} 题）构建：覆盖全部必考知识与代码分析，剔除明确不考范围，并内置 5 个必考大题交互实验台与 120 分钟全真模拟卷。</p>
       </div>
 
       <section id="sec-blueprint">
@@ -303,9 +313,12 @@
         </div>
 
         <div class="card weight-bar-card">
-          <div class="card-header" style="margin-bottom:4px;">
+          <div class="card-header" style="margin-bottom:4px;flex-wrap:wrap;">
             <h2 class="card-title">五章 20% 均分全景（点击任意章进入精讲）</h2>
-            <button class="btn btn-primary btn-sm" id="ov-start-mock">开始 120 分钟全真模拟卷</button>
+            <div class="btn-row">
+              <button class="btn btn-amber btn-sm" id="ov-open-hw">🔥 刷 5 章平时作业原题 (${hwCount} 题)</button>
+              <button class="btn btn-primary btn-sm" id="ov-start-mock">开始 120 分钟全真模拟卷</button>
+            </div>
           </div>
           <div class="chapter-weight-bar">
             ${DATA.chapters.map(ch => {
@@ -389,6 +402,11 @@
       </section>
     `;
 
+    main.querySelector('#ov-open-hw').onclick = () => {
+      stopMockIfNeeded();
+      state.quizOnlyWrong = false;
+      setView('quiz', { quizSource: 'hw', quizChapter: 'all', quizType: 'all' });
+    };
     main.querySelector('#ov-start-mock').onclick = () => { setView('quiz'); startMockExam(); };
     main.querySelector('#ov-open-code').onclick = () => setView('code');
     main.querySelectorAll('[data-open-ch]').forEach(b => {
@@ -768,50 +786,86 @@
     saveProgress();
   }
 
+  function normBlankVal(raw) {
+    return (raw || '').trim().toUpperCase().replace(/^0X/, '').replace(/\s+/g, '');
+  }
+
+  function checkBlankMatch(blank, raw) {
+    const val = normBlankVal(raw);
+    if (!val) return false;
+    return blank.answers.some(a => normBlankVal(a) === val);
+  }
+
   function renderQuiz(main) {
     if (state.mockActive) {
       renderMockExamView(main);
       return;
     }
 
+    const hwCount = DATA.questions.filter(q => q.source === 'hw').length;
+    const examCount = DATA.questions.filter(q => q.source !== 'hw').length;
+
     const filtered = DATA.questions.filter(q => {
+      if (state.quizSource !== 'all') {
+        const src = q.source === 'hw' ? 'hw' : 'exam';
+        if (src !== state.quizSource) return false;
+      }
       if (state.quizChapter !== 'all' && q.chapter !== state.quizChapter) return false;
-      if (state.quizType !== 'all' && q.type !== state.quizType) return false;
+      if (state.quizType !== 'all') {
+        if (state.quizType === 'fill') {
+          if (q.type !== 'fill' && q.type !== 'multifill') return false;
+        } else if (q.type !== state.quizType) {
+          return false;
+        }
+      }
       if (state.quizOnlyWrong && !progress.wrongBook[q.id]) return false;
       return true;
     });
 
     const wrongCount = Object.keys(progress.wrongBook).filter(k => progress.wrongBook[k]).length;
+    const titleText = state.quizOnlyWrong
+      ? '我的错题本'
+      : (state.quizSource === 'hw' ? `平时章节作业原题（${hwCount} 题）` : '期末全真题库与专项刷题');
 
     main.innerHTML = `
       <div class="page-header">
-        <div class="page-kicker">Exam-Calibrated Practice Bank · Ch 8–12</div>
-        <h1>${state.quizOnlyWrong ? '我的错题本' : '期末全真题库与专项刷题'}</h1>
-        <p class="page-subtitle">严格按照 1 月 9 日考试范围编排（含单选、填空与每章综合大题），自动记录错题，支持一键开启 120 分钟 20% 均分全真模拟卷。</p>
+        <div class="page-kicker">Exam-Calibrated Practice Bank · 平时作业 ${hwCount} 题 + 模拟精选 ${examCount} 题</div>
+        <h1>${titleText}</h1>
+        <p class="page-subtitle">完整收录 5 章平时练习原题（含单选、多选、第 9 章 16 空大端 short 地址翻译大题与第 12 章进度图避死锁题）以及考纲精选模拟题，自动记录错题，支持一键开启 120 分钟 20% 均分全真模拟卷。</p>
       </div>
 
-      <div class="quiz-toolbar">
-        <div class="filter-group">
-          <button class="chip-btn ${state.quizChapter === 'all' ? 'active' : ''}" data-qchf="all">全部章节</button>
-          ${DATA.chapters.map(c => `<button class="chip-btn ${state.quizChapter === c.id ? 'active' : ''}" data-qchf="${c.id}">${c.num}</button>`).join('')}
+      <div class="quiz-toolbar" style="flex-direction:column;align-items:stretch;gap:10px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <div class="filter-group">
+            <button class="chip-btn ${state.quizSource === 'all' ? 'active' : ''}" data-qsrc="all">全部 (${DATA.questions.length})</button>
+            <button class="chip-btn ${state.quizSource === 'hw' ? 'active' : ''}" data-qsrc="hw">🔥 平时作业原题 (${hwCount})</button>
+            <button class="chip-btn ${state.quizSource === 'exam' ? 'active' : ''}" data-qsrc="exam">考纲模拟题 (${examCount})</button>
+          </div>
+          <div class="filter-group">
+            <button class="btn btn-sm ${state.quizStudyMode ? 'btn-amber' : ''}" id="btn-study-mode">${state.quizStudyMode ? '📖 背题模式：开' : '📖 答案解析分离'}</button>
+            <button class="btn btn-sm ${state.quizOnlyWrong ? 'btn-primary' : ''}" id="btn-wrong-filter">错题本 (${wrongCount})</button>
+            <button class="btn btn-primary btn-sm" id="btn-launch-mock">⏱ 开启全真模拟卷</button>
+          </div>
         </div>
-        <div class="filter-group">
-          <button class="chip-btn ${state.quizType === 'all' ? 'active' : ''}" data-qtf="all">全题型 (${filtered.length})</button>
-          <button class="chip-btn ${state.quizType === 'mcq' ? 'active' : ''}" data-qtf="mcq">单选</button>
-          <button class="chip-btn ${state.quizType === 'fill' ? 'active' : ''}" data-qtf="fill">填空</button>
-          <button class="chip-btn ${state.quizType === 'big' ? 'active' : ''}" data-qtf="big">综合大题</button>
-        </div>
-        <div class="filter-group">
-          <button class="btn btn-sm ${state.quizStudyMode ? 'btn-amber' : ''}" id="btn-study-mode">${state.quizStudyMode ? '📖 背题模式：开' : '📖 答案解析分离'}</button>
-          <button class="btn btn-sm ${state.quizOnlyWrong ? 'btn-primary' : ''}" id="btn-wrong-filter">错题本 (${wrongCount})</button>
-          <button class="btn btn-primary btn-sm" id="btn-launch-mock">🔥 开启全真模拟卷</button>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid var(--border);">
+          <div class="filter-group">
+            <button class="chip-btn ${state.quizChapter === 'all' ? 'active' : ''}" data-qchf="all">全部章节</button>
+            ${DATA.chapters.map(c => `<button class="chip-btn ${state.quizChapter === c.id ? 'active' : ''}" data-qchf="${c.id}">${c.num}</button>`).join('')}
+          </div>
+          <div class="filter-group">
+            <button class="chip-btn ${state.quizType === 'all' ? 'active' : ''}" data-qtf="all">全题型 (${filtered.length})</button>
+            <button class="chip-btn ${state.quizType === 'mcq' ? 'active' : ''}" data-qtf="mcq">单选</button>
+            <button class="chip-btn ${state.quizType === 'multi' ? 'active' : ''}" data-qtf="multi">多选</button>
+            <button class="chip-btn ${state.quizType === 'fill' ? 'active' : ''}" data-qtf="fill">填空</button>
+            <button class="chip-btn ${state.quizType === 'big' ? 'active' : ''}" data-qtf="big">综合大题</button>
+          </div>
         </div>
       </div>
 
       ${filtered.length === 0 ? `
         <div class="card" style="text-align:center;padding:40px 20px;">
           <h3 style="margin:0 0 8px;">当前筛选下暂无题目</h3>
-          <p style="color:var(--ink-secondary);margin:0 0 14px;">${state.quizOnlyWrong ? '太棒了，你的错题本已清空！' : '请切换章节或题型筛选条件。'}</p>
+          <p style="color:var(--ink-secondary);margin:0 0 14px;">${state.quizOnlyWrong ? '太棒了，你的错题本已清空！' : '请切换来源、章节或题型筛选条件。'}</p>
           <button class="btn btn-primary btn-sm" id="btn-reset-qfilter">查看全部题库</button>
         </div>
       ` : filtered.map((q, idx) => renderQuestionCard(q, idx + 1, false)).join('')}
@@ -826,7 +880,7 @@
     main.innerHTML = `
       <div class="mock-banner">
         <div>
-          <div style="font-size:12px;opacity:0.85;">完全仿真 1 月 9 日考卷结构 · Ch 8–12 每章严格占 20%（4单选 + 2填空 + 1大题）</div>
+          <div style="font-size:12px;opacity:0.85;">完全仿真 1 月 9 日考卷结构 · Ch 8–12 每章严格占 20%（4单选 + 2填空 + 1大题，含平时作业原题池随机抽题）</div>
           <h1 style="margin:4px 0 0;font-size:21px;">系统基础 2 全真模拟卷（35 题）</h1>
         </div>
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
@@ -862,7 +916,8 @@
 
   function renderQuestionCard(q, displayNum, isMock) {
     const chLabel = DATA.chapters.find(c => c.id === q.chapter)?.num || q.chapter;
-    const typeLabel = q.type === 'mcq' ? '单选' : (q.type === 'fill' ? '填空' : '综合大题');
+    const typeMap = { mcq: '单选', multi: '多选', fill: '填空', multifill: '16空综合填空', big: '综合大题' };
+    const typeLabel = typeMap[q.type] || '题目';
 
     const rec = isMock
       ? (state.mockSubmitted ? { userVal: state.mockAnswers[q.id], correct: q.type === 'mcq' ? state.mockAnswers[q.id] === q.answer : checkFillCorrect(q, state.mockAnswers[q.id]) } : null)
@@ -894,12 +949,76 @@
           }).join('')}
         </div>
       `;
+    } else if (q.type === 'multi') {
+      const picked = state.draftMulti[q.id] ?? (Array.isArray(rec?.userVal) ? rec.userVal : []);
+      bodyHtml = `
+        <div class="q-options">
+          ${q.options.map((opt, oIdx) => {
+            const keyChar = String.fromCharCode(65 + oIdx);
+            const cleanOpt = opt.replace(/^[A-D]\.\s*/, '');
+            const isPicked = picked.includes(oIdx);
+            const isCorrectOpt = q.answer.includes(oIdx);
+            let cls = '';
+            if (showExplain) {
+              if (isCorrectOpt && isPicked) cls = 'correct';
+              else if (!isCorrectOpt && isPicked) cls = 'wrong';
+              else if (isCorrectOpt) cls = 'correct';
+            } else if (isPicked) {
+              cls = 'selected';
+            }
+            return `
+              <button class="q-option ${cls}" data-qmulti="${q.id}" data-oidx="${oIdx}">
+                <span class="q-opt-key" style="border-radius:4px;">${isPicked ? '✓' : keyChar}</span>
+                <span><strong>${keyChar}.</strong> ${escapeHtml(cleanOpt)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <div class="btn-row" style="margin-top:10px;">
+          <button class="btn btn-primary btn-sm" data-qmulti-check="${q.id}">提交多选答案</button>
+          <span style="font-size:12.5px;color:var(--ink-muted);">多选题：选中全部正确项后点击提交</span>
+        </div>
+      `;
     } else if (q.type === 'fill') {
       const val = isMock ? (state.mockAnswers[q.id] || '') : (state.draftFill[q.id] ?? rec?.userVal ?? '');
       bodyHtml = `
         <div class="q-fill-row">
           <input class="q-fill-input mono" data-qfill="${q.id}" value="${escapeHtml(val)}" placeholder="在此输入答案..." ${isMock && state.mockSubmitted ? 'disabled' : ''} />
           ${!isMock ? `<button class="btn btn-primary btn-sm" data-qfill-check="${q.id}">核对答案</button>` : ''}
+        </div>
+      `;
+    } else if (q.type === 'multifill') {
+      const vals = state.draftMultiFill[q.id] || (rec && typeof rec.userVal === 'object' ? rec.userVal : {});
+      const checked = !!rec;
+      let okCount = 0;
+      const fieldsHtml = q.blanks.map(b => {
+        const v = vals[b.key] || '';
+        let cls = '';
+        if (checked) {
+          const ok = checkBlankMatch(b, v);
+          if (ok) okCount++;
+          cls = ok ? 'is-correct' : 'is-wrong';
+        }
+        return `
+          <div class="vm-field">
+            <label for="mf-${q.id}-${b.key}">${escapeHtml(b.label)}</label>
+            <input id="mf-${q.id}-${b.key}" class="${cls}" data-qmf="${q.id}" data-bkey="${b.key}" value="${escapeHtml(v)}" placeholder="${state.quizStudyMode ? b.display : ''}" />
+            ${(checked && cls === 'is-wrong') || state.quizStudyMode ? `<small style="color:${state.quizStudyMode && !checked ? 'var(--emerald)' : 'var(--crimson)'};font-family:var(--font-mono);font-size:11px;">正解: ${escapeHtml(b.display)}</small>` : ''}
+          </div>
+        `;
+      }).join('');
+      bodyHtml = `
+        <div style="background:var(--bg-inset);border:1px solid var(--border);border-radius:10px;padding:14px;margin:10px 0;">
+          <div class="btn-row" style="margin-bottom:10px;justify-content:space-between;">
+            <span style="font-size:12.5px;color:var(--ink-secondary);">对照 Lab 1 三张完全一致的硬件原表逐空填写（不写 0x）：</span>
+            ${q.labJump ? `<button class="btn btn-amber btn-sm" data-labjump="${q.id}">🔬 打开 Lab 1 原表与 0x036A 大端 short 演示 →</button>` : ''}
+          </div>
+          <div class="vm-inputs-grid">${fieldsHtml}</div>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" data-qmf-check="${q.id}">一键批改 16 空</button>
+            <button class="btn btn-sm" data-qmf-clear="${q.id}">清空重填</button>
+            ${checked ? `<span class="badge ${okCount === q.blanks.length ? 'badge-ok' : 'badge-hot'}">得分：${okCount} / ${q.blanks.length} 空</span>` : ''}
+          </div>
         </div>
       `;
     } else {
@@ -929,10 +1048,14 @@
         const statusStr = rec
           ? (rec.correct ? '<span style="color:var(--emerald);">✅ 回答正确！</span>' : '<span style="color:var(--crimson);">❌ 回答有误（已收录错题本）</span>')
           : '<span style="color:var(--primary);">📖 参考解析</span>';
-        const ansStr = q.type === 'mcq' ? `正确答案：${String.fromCharCode(65 + q.answer)}` : `参考答案：${q.displayAnswer}`;
+        let ansStr = '';
+        if (q.type === 'mcq') ansStr = `正确答案：${String.fromCharCode(65 + q.answer)}`;
+        else if (q.type === 'multi') ansStr = `正确答案：${q.answer.map(i => String.fromCharCode(65 + i)).join('、')}`;
+        else if (q.type === 'multifill') ansStr = `16 空标准答案：${q.blanks.map(b => b.display).join(' / ')}`;
+        else ansStr = `参考答案：${q.displayAnswer}`;
         explainHtml = `
           <div class="q-explain">
-            <div class="q-explain-title">${statusStr} <span class="badge badge-ok">${escapeHtml(ansStr)}</span></div>
+            <div class="q-explain-title">${statusStr} <span class="badge badge-ok" style="white-space:normal;">${escapeHtml(ansStr)}</span></div>
             <div>${escapeHtml(q.explain)}</div>
           </div>
         `;
@@ -945,11 +1068,13 @@
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span class="badge badge-code">${chLabel}</span>
             <span class="badge badge-neutral">${typeLabel} #${displayNum}</span>
+            ${q.source === 'hw' ? `<span class="badge badge-ok">📝 ${escapeHtml(q.hwLabel || '平时作业原题')}</span>` : ''}
             ${q.hot ? '<span class="badge badge-hot">🔥 高频必考</span>' : ''}
           </div>
           ${!isMock && progress.wrongBook[q.id] ? '<span class="badge badge-skip">错题本中</span>' : ''}
         </div>
-        <p class="q-stem">${escapeHtml(q.stem)}</p>
+        <p class="q-stem" style="white-space:pre-line;">${escapeHtml(q.stem)}</p>
+        ${q.svg ? `<div class="diagram-box" style="margin:10px 0 14px;">${q.svg}</div>` : ''}
         ${q.code ? `<pre class="q-code">${escapeHtml(q.code)}</pre>` : ''}
         ${bodyHtml}
         ${explainHtml}
@@ -958,6 +1083,9 @@
   }
 
   function bindQuizToolbar(main) {
+    main.querySelectorAll('[data-qsrc]').forEach(b => {
+      b.onclick = () => { state.quizSource = b.dataset.qsrc; state.quizOnlyWrong = false; renderSidebar(); renderMain(); };
+    });
     main.querySelectorAll('[data-qchf]').forEach(b => {
       b.onclick = () => { state.quizChapter = b.dataset.qchf; renderSidebar(); renderMain(); };
     });
@@ -971,7 +1099,7 @@
     const lm = main.querySelector('#btn-launch-mock');
     if (lm) lm.onclick = startMockExam;
     const rf = main.querySelector('#btn-reset-qfilter');
-    if (rf) rf.onclick = () => { state.quizChapter = 'all'; state.quizType = 'all'; state.quizOnlyWrong = false; renderSidebar(); renderMain(); };
+    if (rf) rf.onclick = () => { state.quizSource = 'all'; state.quizChapter = 'all'; state.quizType = 'all'; state.quizOnlyWrong = false; renderSidebar(); renderMain(); };
   }
 
   function bindQuestionInteractions(main, isMock) {
@@ -988,6 +1116,31 @@
           renderSidebar();
           renderMain();
         }
+      };
+    });
+
+    main.querySelectorAll('[data-qmulti]').forEach(btn => {
+      btn.onclick = () => {
+        const qId = btn.dataset.qmulti;
+        const oIdx = parseInt(btn.dataset.oidx, 10);
+        const cur = new Set(state.draftMulti[qId] ?? (Array.isArray(progress.quizAnswered[qId]?.userVal) ? progress.quizAnswered[qId].userVal : []));
+        if (cur.has(oIdx)) cur.delete(oIdx);
+        else cur.add(oIdx);
+        state.draftMulti[qId] = Array.from(cur).sort((a, b) => a - b);
+        renderMain();
+      };
+    });
+
+    main.querySelectorAll('[data-qmulti-check]').forEach(btn => {
+      btn.onclick = () => {
+        const qId = btn.dataset.qmultiCheck;
+        const q = DATA.questions.find(x => x.id === qId);
+        const picked = (state.draftMulti[qId] || []).slice().sort((a, b) => a - b);
+        const expected = q.answer.slice().sort((a, b) => a - b);
+        const ok = picked.length === expected.length && picked.every((v, i) => v === expected[i]);
+        recordAnswer(qId, ok, picked);
+        renderSidebar();
+        renderMain();
       };
     });
 
@@ -1009,6 +1162,53 @@
         recordAnswer(qId, checkFillCorrect(q, val), val);
         renderSidebar();
         renderMain();
+      };
+    });
+
+    main.querySelectorAll('[data-qmf]').forEach(inp => {
+      inp.oninput = () => {
+        const qId = inp.dataset.qmf;
+        const bkey = inp.dataset.bkey;
+        state.draftMultiFill[qId] = state.draftMultiFill[qId] || {};
+        state.draftMultiFill[qId][bkey] = inp.value;
+      };
+    });
+
+    main.querySelectorAll('[data-qmf-check]').forEach(btn => {
+      btn.onclick = () => {
+        const qId = btn.dataset.qmfCheck;
+        const q = DATA.questions.find(x => x.id === qId);
+        const vals = {};
+        main.querySelectorAll(`[data-qmf="${qId}"]`).forEach(el => { vals[el.dataset.bkey] = el.value.trim(); });
+        state.draftMultiFill[qId] = vals;
+        const allOk = q.blanks.every(b => checkBlankMatch(b, vals[b.key]));
+        recordAnswer(qId, allOk, vals);
+        renderSidebar();
+        renderMain();
+      };
+    });
+
+    main.querySelectorAll('[data-qmf-clear]').forEach(btn => {
+      btn.onclick = () => {
+        const qId = btn.dataset.qmfClear;
+        state.draftMultiFill[qId] = {};
+        delete progress.quizAnswered[qId];
+        delete progress.wrongBook[qId];
+        saveProgress();
+        renderSidebar();
+        renderMain();
+      };
+    });
+
+    main.querySelectorAll('[data-labjump]').forEach(btn => {
+      btn.onclick = () => {
+        const q = DATA.questions.find(x => x.id === btn.dataset.labjump);
+        if (q && q.labJump) {
+          if (window.SYS2_LABS.setVMLabConfig) {
+            window.SYS2_LABS.setVMLabConfig(q.labJump.va, q.labJump.dataType, 'demo');
+          }
+          setView('labs', { lab: q.labJump.lab });
+        }
       };
     });
 
@@ -1063,13 +1263,18 @@
     });
     DATA.questions.forEach(q => {
       items.push({
-        kind: '题库',
+        kind: q.source === 'hw' ? '作业原题' : '模拟题库',
         title: q.stem.slice(0, 48),
         sub: (q.explain || (q.rubric || []).join(' ')),
         action: () => {
           stopMockIfNeeded();
           state.quizOnlyWrong = false;
-          setView('quiz', { quizChapter: q.chapter, quizType: q.type, scrollToId: 'card-' + q.id });
+          setView('quiz', {
+            quizSource: q.source === 'hw' ? 'hw' : 'all',
+            quizChapter: q.chapter,
+            quizType: q.type === 'multifill' ? 'fill' : q.type,
+            scrollToId: 'card-' + q.id
+          });
         }
       });
     });

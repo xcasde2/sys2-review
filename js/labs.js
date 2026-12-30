@@ -50,20 +50,20 @@ window.SYS2_LABS = (function () {
   ];
 
   const VM_PRESETS = [
-    { va: 0x03D4, label: '课件例题 #1: 0x03D4（TLB Hit + Cache Hit）' },
-    { va: 0x0020, label: '课件例题 #2: 0x0020（TLB Miss + Page Hit + Cache Miss）' },
-    { va: 0x036A, label: '变式 1: 0x036A（TLB Hit + Cache Hit → 0xDA）' },
-    { va: 0x015D, label: '变式 2: 0x015D（TLB Miss + Page Hit + Cache Hit → 0xC2）' },
-    { va: 0x0366, label: '变式 3: 0x0366（Tag 相同但 Valid=0 陷阱！）' },
-    { va: 0x0040, label: '变式 4: 0x0040（缺页故障 Page Fault）' },
-    { va: 0x0239, label: '变式 5: 0x0239（TLB Miss + Page Hit + Cache Hit → 0x77）' }
+    { va: 0x03D4, dataType: 'byte', label: '课件例题 #1: 0x03D4（1B · TLB Hit + Cache Hit）' },
+    { va: 0x0020, dataType: 'byte', label: '课件例题 #2: 0x0020（1B · TLB Miss + Page Hit + Cache Miss）' },
+    { va: 0x036A, dataType: 'short', label: '🔥 平时作业 #12: 0x036A（大端 short 2B → 0xDA3B）' },
+    { va: 0x015D, dataType: 'byte', label: '变式 1: 0x015D（1B · TLB Miss + Page Hit + Cache Hit → 0xC2）' },
+    { va: 0x0366, dataType: 'byte', label: '变式 2: 0x0366（Tag 相同但 Valid=0 陷阱！）' },
+    { va: 0x0040, dataType: 'byte', label: '变式 3: 0x0040（缺页故障 Page Fault）' },
+    { va: 0x0239, dataType: 'byte', label: '变式 4: 0x0239（1B · TLB Miss + Page Hit + Cache Hit → 0x77）' }
   ];
 
   function hex(n, width = 2) {
     return n.toString(16).toUpperCase().padStart(width, '0');
   }
 
-  function solveVM(va) {
+  function solveVM(va, dataType = 'byte') {
     va = va & 0x3FFF;
     const vpn = (va >> 6) & 0xFF;
     const vpo = va & 0x3F;
@@ -95,7 +95,7 @@ window.SYS2_LABS = (function () {
       }
     }
 
-    let pa = null, ct = null, ci = null, co = null, cacheHit = false, byteVal = null;
+    let pa = null, ct = null, ci = null, co = null, cacheHit = false, byteVal = null, hitBytes = [];
     if (!pageFault) {
       pa = ((ppn & 0x3F) << 6) | vpo;
       ct = (pa >> 6) & 0x3F;
@@ -104,37 +104,47 @@ window.SYS2_LABS = (function () {
       const line = VM_CACHE[ci];
       if (line.v === 1 && line.tag === ct) {
         cacheHit = true;
-        byteVal = '0x' + line.b[co];
+        if (dataType === 'short' && co <= 2) {
+          byteVal = '0x' + line.b[co] + line.b[co + 1];
+          hitBytes = [co, co + 1];
+        } else {
+          byteVal = '0x' + line.b[co];
+          hitBytes = [co];
+        }
       } else {
         cacheHit = false;
         byteVal = 'Mem';
       }
     }
-    return { va, vpn, vpo, tlbi, tlbt, tlbHit, tlbHitWay, ptRowUsed, pageFault, ppn, pa, ct, ci, co, cacheHit, byteVal };
+    return { va, dataType, vpn, vpo, tlbi, tlbt, tlbHit, tlbHitWay, ptRowUsed, pageFault, ppn, pa, ct, ci, co, cacheHit, byteVal, hitBytes };
   }
 
-  let vmState = { va: 0x03D4, mode: 'demo', step: 5, examChecked: false, inputs: {} };
+  let vmState = { va: 0x03D4, dataType: 'byte', mode: 'demo', step: 5, examChecked: false, inputs: {} };
 
   function renderVMLab(container) {
-    const res = solveVM(vmState.va);
+    const res = solveVM(vmState.va, vmState.dataType);
     const vaBits = res.va.toString(2).padStart(14, '0').split('');
     const paBits = res.pa !== null ? res.pa.toString(2).padStart(12, '0').split('') : null;
 
     const showStep = vmState.mode === 'demo' ? vmState.step : (vmState.examChecked ? 5 : 1);
+
+    const fetchDetail = res.dataType === 'short' && res.co <= 2
+      ? `按偏移 CO=${res.co} 读取 2 字节 short（B${res.co}, B${res.co + 1}），大端序（低地址为高位）拼接得 ${res.byteVal}！`
+      : `按偏移 CO=${res.co} 取出字节 B${res.co} = ${res.byteVal}！${res.dataType === 'short' && res.co === 3 ? '（提示：CO=3 跨缓存块，仅展示首字节）' : ''}`;
 
     const stepsDesc = [
       { n: 1, text: `① 展开 14 位虚拟地址 0x${hex(res.va, 4)} = ${vaBits.join('')}₂ → 切分得 VPN = 0x${hex(res.vpn)}（TLBT = 0x${hex(res.tlbt)}, TLBI = 0x${res.tlbi.toString(16).toUpperCase()}），VPO = 0x${hex(res.vpo)}。` },
       { n: 2, text: `② 查 4 路组相联 TLB 的 Set ${res.tlbi}，寻找 Tag == 0x${hex(res.tlbt)} 且 Valid == 1：${res.tlbHit ? `✅ 命中（第 ${res.tlbHitWay + 1} 路）！直接获得 PPN = 0x${hex(res.ppn)}，无需访存查页表！` : `❌ TLB 未命中（Set ${res.tlbi} 无有效匹配项），需查主存页表。`}` },
       { n: 3, text: res.tlbHit ? `③ TLB 已命中，跳过主存页表查询（Page Fault = N，PPN = 0x${hex(res.ppn)}）。` : (res.pageFault ? `③ 查页表 VPN = 0x${hex(res.vpn)}：Valid = 0（或超出前 16 项）→ 🚨 触发缺页故障（Page Fault = Y）！中断并由 OS 调页，本轮翻译中止。` : `③ 查主存页表 VPN = 0x${hex(res.vpn)}：Valid = 1 ✅ 页命中（Page Fault = N），获得 PPN = 0x${hex(res.ppn)}！`) },
       { n: 4, text: res.pageFault ? `④ 因发生缺页故障，无法生成物理地址。` : `④ 拼接 12 位物理地址 PA = PPN(0x${hex(res.ppn)}) || PPO(0x${hex(res.vpo)}) = 0x${hex(res.pa, 3)} → 切分 Cache 字段：CT = 0x${hex(res.ct)}，CI = 0x${res.ci.toString(16).toUpperCase()}，CO = ${res.co}。` },
-      { n: 5, text: res.pageFault ? `⑤ 缺页处理完成后，处理器将重新执行该条访存指令。` : `⑤ 查直接映射 Cache 的 Idx 0x${res.ci.toString(16).toUpperCase()}（Tag=0x${hex(VM_CACHE[res.ci].tag)}, Valid=${VM_CACHE[res.ci].v}）：${res.cacheHit ? `✅ Cache 命中！按偏移 CO=${res.co} 取出字节 B${res.co} = ${res.byteVal}！` : `❌ Cache 未命中（${VM_CACHE[res.ci].v === 0 ? '注意：Valid 位为 0！' : `Tag 0x${hex(VM_CACHE[res.ci].tag)} ≠ CT 0x${hex(res.ct)}`}），最终需访问物理主存（Mem）！`}` }
+      { n: 5, text: res.pageFault ? `⑤ 缺页处理完成后，处理器将重新执行该条访存指令。` : `⑤ 查直接映射 Cache 的 Idx 0x${res.ci.toString(16).toUpperCase()}（Tag=0x${hex(VM_CACHE[res.ci].tag)}, Valid=${VM_CACHE[res.ci].v}）：${res.cacheHit ? `✅ Cache 命中！${fetchDetail}` : `❌ Cache 未命中（${VM_CACHE[res.ci].v === 0 ? '注意：Valid 位为 0！' : `Tag 0x${hex(VM_CACHE[res.ci].tag)} ≠ CT 0x${hex(res.ct)}`}），最终需访问物理主存（Mem）！`}` }
     ];
 
     container.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
-            <span class="badge badge-hot">第 9 章 · 全卷头号明牌必考大题</span>
+            <span class="badge badge-hot">第 9 章 · 全卷头号明牌必考大题（含作业 #12 大端 short 模式）</span>
             <h2 class="card-title" style="margin-top:6px;">TLB + 页表 + Cache 联合地址翻译模拟器</h2>
           </div>
           <div class="btn-row">
@@ -145,11 +155,15 @@ window.SYS2_LABS = (function () {
 
         <div class="btn-row" style="margin-bottom:12px;">
           <select id="vm-preset" style="height:36px;padding:0 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-surface);font-size:13px;">
-            ${VM_PRESETS.map(p => `<option value="${p.va}" ${p.va === vmState.va ? 'selected' : ''}>${p.label}</option>`).join('')}
+            ${VM_PRESETS.map((p, idx) => `<option value="${idx}" ${p.va === vmState.va && p.dataType === vmState.dataType ? 'selected' : ''}>${p.label}</option>`).join('')}
           </select>
           <div style="display:flex;align-items:center;gap:6px;">
             <label for="vm-custom-va" style="font-size:13px;font-weight:600;">自定义 VA:</label>
-            <input id="vm-custom-va" class="mono" value="0x${hex(res.va, 4)}" style="width:94px;height:36px;padding:0 8px;border:1.5px solid var(--border-strong);border-radius:6px;font-weight:700;" />
+            <input id="vm-custom-va" class="mono" value="0x${hex(res.va, 4)}" style="width:90px;height:36px;padding:0 8px;border:1.5px solid var(--border-strong);border-radius:6px;font-weight:700;" />
+            <select id="vm-datatype" style="height:36px;padding:0 8px;border:1.5px solid var(--border-strong);border-radius:6px;background:var(--bg-surface);font-size:12.5px;font-weight:600;" aria-label="读取数据类型">
+              <option value="byte" ${vmState.dataType === 'byte' ? 'selected' : ''}>1B (char)</option>
+              <option value="short" ${vmState.dataType === 'short' ? 'selected' : ''}>2B 大端 (short)</option>
+            </select>
             <button class="btn btn-sm btn-primary" id="vm-apply-va">载入</button>
           </div>
           ${vmState.mode === 'demo' ? `
@@ -207,7 +221,7 @@ window.SYS2_LABS = (function () {
 
         <!-- Hardware Tables (Exact Slide 19, 20, 21) -->
         <div style="margin-top:16px;">
-          <h4 style="margin:0 0 8px;font-size:13.5px;color:var(--primary);">1. TLB（16 项，4 路组相联 · 课件 Slide 19 原表）</h4>
+          <h4 style="margin:0 0 8px;font-size:13.5px;color:var(--primary);">1. TLB（16 项，4 路组相联 · 课件 Slide 19 / 作业 #12 原表）</h4>
           <div class="table-wrap" style="margin:0;">
             <table class="hw-table">
               <thead>
@@ -280,7 +294,7 @@ window.SYS2_LABS = (function () {
                       <td class="${tagCls}">${hex(line.tag)}</td>
                       <td class="${tagCls}">${line.v}</td>
                       ${line.b.map((bv, bi) => {
-                        const bCls = active && res.cacheHit && bi === res.co ? 'hw-cell-hit' : '';
+                        const bCls = active && res.cacheHit && res.hitBytes.includes(bi) ? 'hw-cell-hit' : '';
                         return `<td class="${bCls}">${bv}</td>`;
                       }).join('')}
                     </tr>`;
@@ -297,8 +311,18 @@ window.SYS2_LABS = (function () {
     container.querySelector('#vm-mode-demo').onclick = () => { vmState.mode = 'demo'; renderVMLab(container); };
     container.querySelector('#vm-mode-exam').onclick = () => { vmState.mode = 'exam'; vmState.examChecked = false; vmState.inputs = {}; renderVMLab(container); };
     container.querySelector('#vm-preset').onchange = (e) => {
-      vmState.va = parseInt(e.target.value, 10);
-      vmState.step = vmState.mode === 'demo' ? 1 : 5;
+      const p = VM_PRESETS[parseInt(e.target.value, 10)];
+      if (p) {
+        vmState.va = p.va;
+        vmState.dataType = p.dataType;
+        vmState.step = vmState.mode === 'demo' ? 1 : 5;
+        vmState.examChecked = false;
+        vmState.inputs = {};
+        renderVMLab(container);
+      }
+    };
+    container.querySelector('#vm-datatype').onchange = (e) => {
+      vmState.dataType = e.target.value;
       vmState.examChecked = false;
       vmState.inputs = {};
       renderVMLab(container);
@@ -308,6 +332,7 @@ window.SYS2_LABS = (function () {
       const parsed = parseInt(raw, 16);
       if (!isNaN(parsed) && parsed >= 0 && parsed <= 0x3FFF) {
         vmState.va = parsed;
+        vmState.dataType = container.querySelector('#vm-datatype').value;
         vmState.step = 1;
         vmState.examChecked = false;
         vmState.inputs = {};
@@ -322,7 +347,7 @@ window.SYS2_LABS = (function () {
       container.querySelector('#vm-all').onclick = () => { vmState.step = 5; renderVMLab(container); };
     } else {
       container.querySelector('#vm-grade-btn').onclick = () => {
-        const fields = ['vpn', 'tlbi', 'tlbt', 'tlbHit', 'pageFault', 'ppn', 'co', 'ci', 'ct', 'cacheHit', 'byteVal'];
+        const fields = ['vpn', 'vpo', 'tlbi', 'tlbt', 'tlbHit', 'pageFault', 'ppn', 'pa', 'co', 'ci', 'ct', 'cacheHit', 'byteVal'];
         fields.forEach(k => {
           const el = container.querySelector('#vm-in-' + k);
           if (el) vmState.inputs[k] = el.value.trim();
@@ -351,11 +376,13 @@ window.SYS2_LABS = (function () {
   function renderVMExamForm(res) {
     const expected = {
       vpn: hex(res.vpn),
+      vpo: hex(res.vpo),
       tlbi: res.tlbi.toString(16).toUpperCase(),
       tlbt: hex(res.tlbt),
       tlbHit: res.tlbHit ? 'Y' : 'N',
       pageFault: res.pageFault ? 'Y' : 'N',
       ppn: res.pageFault ? '-' : hex(res.ppn),
+      pa: res.pageFault ? '-' : hex(res.pa, 3),
       co: res.pageFault ? '-' : res.co.toString(16).toUpperCase(),
       ci: res.pageFault ? '-' : res.ci.toString(16).toUpperCase(),
       ct: res.pageFault ? '-' : hex(res.ct),
@@ -364,17 +391,19 @@ window.SYS2_LABS = (function () {
     };
 
     const spec = [
-      { k: 'vpn', label: 'VPN (hex)', ph: '如 0x0F' },
-      { k: 'tlbi', label: 'TLBI (hex)', ph: '如 3' },
+      { k: 'vpn', label: 'VPN (hex)', ph: '如 0x0D' },
+      { k: 'vpo', label: 'VPO (hex)', ph: '如 0x2A' },
+      { k: 'tlbi', label: 'TLBI (hex)', ph: '如 1' },
       { k: 'tlbt', label: 'TLBT (hex)', ph: '如 0x03' },
       { k: 'tlbHit', label: 'TLB Hit?', type: 'select', opts: ['', 'Y', 'N'] },
       { k: 'pageFault', label: 'Page Fault?', type: 'select', opts: ['', 'Y', 'N'] },
-      { k: 'ppn', label: 'PPN (缺页填-)', ph: '如 0x0D' },
-      { k: 'co', label: 'CO (0~3)', ph: '如 0' },
-      { k: 'ci', label: 'CI (0~F)', ph: '如 0x5' },
-      { k: 'ct', label: 'CT (hex)', ph: '如 0x0D' },
+      { k: 'ppn', label: 'PPN (缺页填-)', ph: '如 0x2D' },
+      { k: 'pa', label: 'PA 物理地址', ph: '如 0xB6A' },
+      { k: 'co', label: 'CO (0~3)', ph: '如 2' },
+      { k: 'ci', label: 'CI (0~F)', ph: '如 A' },
+      { k: 'ct', label: 'CT (hex)', ph: '如 0x2D' },
       { k: 'cacheHit', label: 'Cache Hit?', type: 'select', opts: ['', 'Y', 'N', '-'] },
-      { k: 'byteVal', label: 'Byte (未命中填Mem)', ph: '如 0x36 或 Mem' }
+      { k: 'byteVal', label: res.dataType === 'short' ? 'short 数据(大端2B)' : 'Byte (未命中填Mem)', ph: res.dataType === 'short' ? '如 0xDA3B' : '如 0x36 或 Mem' }
     ];
 
     let correctCount = 0;
@@ -397,13 +426,13 @@ window.SYS2_LABS = (function () {
     return `
       <div style="background:var(--bg-inset);border:1px solid var(--border);border-radius:10px;padding:14px;margin-top:12px;">
         <div style="font-size:13px;color:var(--ink-secondary);margin-bottom:8px;">
-          严格按照课件 Slide 22–23 空格作答（十六进制可带或不带 <code>0x</code>；若发生缺页故障，后续 PPN / Cache 栏填 <code>-</code>）：
+          严格按照课件 Slide 22–23 与作业 #12 格式作答（十六进制可带或不带 <code>0x</code>；缺页则后续填 <code>-</code>）：
         </div>
         <div class="vm-inputs-grid">${htmlFields}</div>
         <div class="btn-row">
           <button class="btn btn-primary btn-sm" id="vm-grade-btn">一键批改</button>
           <button class="btn btn-sm" id="vm-clear-btn">清空重填</button>
-          ${vmState.examChecked ? `<span class="badge ${correctCount === 11 ? 'badge-ok' : 'badge-hot'}">得分：${correctCount} / 11 空${correctCount === 11 ? ' 🎉 满分通关！' : '（下方表格已高亮正确路径）'}</span>` : ''}
+          ${vmState.examChecked ? `<span class="badge ${correctCount === spec.length ? 'badge-ok' : 'badge-hot'}">得分：${correctCount} / ${spec.length} 空${correctCount === spec.length ? ' 🎉 满分通关！' : '（下方表格已高亮正确路径）'}</span>` : ''}
         </div>
       </div>
     `;
@@ -1318,6 +1347,14 @@ window.SYS2_LABS = (function () {
   }
 
   return {
+    setVMLabConfig(va, dataType = 'byte', mode = 'demo') {
+      vmState.va = va;
+      vmState.dataType = dataType;
+      vmState.mode = mode;
+      vmState.step = 5;
+      vmState.examChecked = false;
+      vmState.inputs = {};
+    },
     list: [
       { id: 'vm-translate', name: 'Lab 1 · TLB+页表+Cache 翻译', ch: 'Ch 9 明牌必考', render: renderVMLab },
       { id: 'fork-graph', name: 'Lab 2 · fork() 进程图裁判', ch: 'Ch 8 进程控制', render: renderForkLab },
